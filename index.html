@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kovex Reason - ローカルブラウザ実行</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 800px; margin: 30px auto; padding: 20px; background: #f3f4f6; }
+        .card { background: #fff; padding: 25px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+        #log { background: #1e1e2e; color: #cdd6f4; height: 420px; overflow-y: scroll; padding: 15px; border-radius: 8px; white-space: pre-wrap; font-family: monospace; font-size: 13px; line-height: 1.5; }
+        input[type="text"] { width: 75%; padding: 12px; font-size: 15px; border: 1px solid #d1d5db; border-radius: 6px; }
+        button { padding: 12px 20px; font-size: 15px; cursor: pointer; background: #6366f1; color: #fff; border: none; border-radius: 6px; font-weight: bold; }
+        #status { font-weight: bold; color: #4f46e5; margin: 15px 0; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h2>🧠 Kovex Reason - ブラウザ内ローカル実行</h2>
+        <p>Chromebook内の <code>.gguf</code> ファイルを選択してください：</p>
+        <input type="file" id="file-input" accept=".gguf">
+        <p id="status">ファイルを選択してください</p>
+
+        <div id="chat-box" style="display: none;">
+            <div id="log"></div>
+            <br>
+            <input type="text" id="user-input" placeholder="質問を入力してEnter..." onkeydown="if(event.key==='Enter') sendMessage()">
+            <button onclick="sendMessage()">送信</button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { Wllama } from "https://esm.sh/@wllama/wllama@0.2.1";
+
+        let wllamaInstance = null;
+
+        document.getElementById('file-input').addEventListener('change', async (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const status = document.getElementById("status");
+            status.innerText = "⏳ Chromebookのメモリにモデルを展開中...（10〜20秒ほどお待ちください）";
+
+            try {
+                const CONFIG_PATHS = {
+                    'single-thread/wllama.wasm': 'https://esm.sh/@wllama/wllama@0.2.1/src/single-thread/wllama.wasm',
+                    'multi-thread/wllama.wasm': 'https://esm.sh/@wllama/wllama@0.2.1/src/multi-thread/wllama.wasm',
+                };
+
+                wllamaInstance = new Wllama(CONFIG_PATHS);
+                await wllamaInstance.loadModelFromBlob(file);
+                
+                status.innerText = "✅ 準備完了！完全ローカル・オフラインで動作可能です。";
+                document.getElementById("chat-box").style.display = "block";
+            } catch (err) {
+                status.innerText = "❌ 読み込みエラー: " + err.message;
+                console.error(err);
+            }
+        });
+
+        window.sendMessage = async function() {
+            const input = document.getElementById("user-input");
+            const text = input.value.trim();
+            if (!text || !wllamaInstance) return;
+
+            const log = document.getElementById("log");
+            log.innerText += "\n\nあなた: " + text + "\n\nKovex Reason: \n";
+            input.value = "";
+
+            const prompt = `<|im_start|>system\nあなたは「Kovex Reason（リーズン）」です。「なぜ」を突き詰め、根拠ある結論を導く深層推論モデルです。<|im_end|>\n<|im_start|>user\n${text}<|im_end|>\n<|im_start|>assistant\n<think>\n`;
+
+            try {
+                await wllamaInstance.createCompletion(prompt, {
+                    nPredict: 512,
+                    sampling: { temp: 0.3 },
+                    onNewToken: (token, piece) => {
+                        log.innerText += piece;
+                        log.scrollTop = log.scrollHeight;
+                    }
+                });
+            } catch (err) {
+                log.innerText += "\n[推論エラー: " + err.message + "]";
+            }
+        };
+    </script>
+</body>
+</html>
